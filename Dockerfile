@@ -1,5 +1,5 @@
 # renovate: datasource=docker depName=golang packageName=quay.io/scylladb/scylla-operator-images versioning=regex:^golang-(?<major>\d+)\.(?<minor>\d+)$
-FROM quay.io/scylladb/scylla-operator-images:golang-1.27 AS builder
+FROM quay.io/scylladb/scylla-operator-images:golang-1.27@sha256:52308e8c714d7431fa893425ca7c951aad64ee4966c2413229fa57e07f9eda60 AS builder
 
 RUN groupadd -g 1001 scylla && \
     useradd -u 1001 -g scylla -m scylla
@@ -14,7 +14,7 @@ RUN --mount=type=cache,target=/home/scylla/.cache/go-build,uid=1001,gid=1001 \
     make build --warn-undefined-variables
 
 # renovate: datasource=docker depName=base-ubi-minimal packageName=quay.io/scylladb/scylla-operator-images versioning=regex:^base-ubi-(?<major>\d+)\.(?<minor>\d+)-minimal$
-FROM quay.io/scylladb/scylla-operator-images:base-ubi-9.8-minimal
+FROM quay.io/scylladb/scylla-operator-images:base-ubi-9.8-minimal@sha256:1c04901096dc925da82448691bb0d1caa1e886d5f89f63e716db2fec4a253ea6
 
 LABEL org.opencontainers.image.title="Scylla Operator" \
       org.opencontainers.image.description="ScyllaDB Operator for Kubernetes" \

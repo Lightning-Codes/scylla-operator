@@ -196,7 +196,7 @@ func (a *Client) DeleteClusterClusterIDBackupsLocalSnapshots(params *DeleteClust
 }
 
 /*
-DeleteClusterClusterIDTaskTaskTypeTaskID Deletes the task. A running task is stopped without awaiting its completion.
+DeleteClusterClusterIDTaskTaskTypeTaskID delete cluster cluster ID task task type task ID API
 */
 func (a *Client) DeleteClusterClusterIDTaskTaskTypeTaskID(params *DeleteClusterClusterIDTaskTaskTypeTaskIDParams) (*DeleteClusterClusterIDTaskTaskTypeTaskIDOK, error) {
 	// TODO: Validate the params before sending
