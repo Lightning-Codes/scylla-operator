@@ -68,7 +68,10 @@
       "matchPackageNames": [
         "github.com/gocql/gocql",
         "github.com/prometheus-operator/prometheus-operator/pkg/apis/monitoring",
-        "github.com/prometheus-operator/prometheus-operator/pkg/client"
+        "github.com/prometheus-operator/prometheus-operator/pkg/client",
+        "github.com/scylladb/scylla-manager/v3/pkg/managerclient",
+        "github.com/scylladb/scylla-manager/v3/pkg/util",
+        "github.com/scylladb/scylla-manager/v3/swagger"
       ],
       "enabled": false
     },

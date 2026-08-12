@@ -79,7 +79,7 @@ Namespaced resources are scoped to a Kubernetes namespace and can be managed by 
   - Defines a monitoring stack (Prometheus + Grafana) for ScyllaDB. See [Set up monitoring](monitoring.md).
 * - `ScyllaDBManagerTask`
   - `v1alpha1`
-  - Defines a backup or repair task managed by ScyllaDB Manager.
+  - Defines a backup, repair, or non-destructive backup-validation task managed by ScyllaDB Manager.
 ```
 
 :::{tip}
@@ -121,7 +121,7 @@ The controller manager runs the following controllers:
 * - ScyllaDBManagerClusterRegistration
   - Registers ScyllaDB clusters with ScyllaDB Manager.
 * - ScyllaDBManagerTask
-  - Reconciles backup and repair task definitions with ScyllaDB Manager.
+  - Reconciles backup, repair, and non-destructive backup-validation task definitions with ScyllaDB Manager.
 ```
 
 ### Experimental controllers

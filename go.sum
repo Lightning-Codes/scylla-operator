@@ -6,6 +6,12 @@ github.com/Azure/go-ansiterm v0.0.0-20261013165250-51075c6ea6bc h1:58s5YzGPNAP7+
 github.com/Azure/go-ansiterm v0.0.0-20261013165250-51075c6ea6bc/go.mod h1:DMNF6Kxv+EcuUvVuNkvC3f+BjEEmc/Fn9aU+qiD8zpU=
 github.com/BurntSushi/toml v1.6.0 h1:dRaEfpa2VI55EwlIW72hMRHdWouJeRF7TPYhI+AUQjk=
 github.com/BurntSushi/toml v1.6.0/go.mod h1:ukJfTF/6rtPPRCnwkur4qwRxa8vTRFBF0uk2lLoLwho=
+github.com/Lightning-Codes/scylla-manager/v3/pkg/managerclient v0.0.0-20260812150222-a105c67c6c6f h1:9NKF5IvzmVKGrlrgJ4tmiJ00F2Xib6ctnQF86Q45emo=
+github.com/Lightning-Codes/scylla-manager/v3/pkg/managerclient v0.0.0-20260812150222-a105c67c6c6f/go.mod h1:Dh/xjDoyYeDjoxMJbJv02z1YjYdgb/yHXb70pNgI0Gw=
+github.com/Lightning-Codes/scylla-manager/v3/pkg/util v0.0.0-20260812150222-a105c67c6c6f h1:gnb4lx6n0BD/0NbkaLaRjr/scAtQJRTMaFr+1rQf7/A=
+github.com/Lightning-Codes/scylla-manager/v3/pkg/util v0.0.0-20260812150222-a105c67c6c6f/go.mod h1:5PVjJFtbO/R3rAJtgg/HNT7FbAcj+Hfn/g39HDBIa/k=
+github.com/Lightning-Codes/scylla-manager/v3/swagger v0.0.0-20260812150222-a105c67c6c6f h1:vFcB9kTor5KWEy57XyjcDXhuyj+HSMg6x+nwaKIAlho=
+github.com/Lightning-Codes/scylla-manager/v3/swagger v0.0.0-20260812150222-a105c67c6c6f/go.mod h1:JUyR1bNef5oN9cQpolZfj2lVDYaDMVFHqyHSDA5at7g=
 github.com/MakeNowJust/heredoc v1.0.0 h1:cXCdzVdstXyiTqTvfqk9SDHpKNjxuom+DOlyEeQ4pzQ=
 github.com/MakeNowJust/heredoc v1.0.0/go.mod h1:mG5amYoWBHf8vpLOuehzbGGw0EHxpZZ6lCpQ4fNJ8LE=
 github.com/Masterminds/semver/v3 v3.5.0 h1:kQceYJfbupGfZOKZQg0kou0DgAKhzDg2NZPAwZ/2OOE=
@@ -348,12 +354,6 @@ github.com/scylladb/gocql v1.19.0 h1:6/G/2KHgb3QOaCbOiV77DWrN6s7xkkcWucf+3FuhkBY
 github.com/scylladb/gocql v1.19.0/go.mod h1:a6Vin9ENon+KJcXzzWK111h4XHC1777vb2pD9U8N5Ls=
 github.com/scylladb/gocqlx/v3 v3.0.4 h1:37rMVFEUlsGGNYB7OLR7991KwBYR2WA5TU7wtduClas=
 github.com/scylladb/gocqlx/v3 v3.0.4/go.mod h1:3vBkGO+HRh/BYypLWXzurQ45u1BAO0VGBhg5VgperPY=
-github.com/scylladb/scylla-manager/v3/pkg/managerclient v0.0.0-20261030162249-5b5bd4c669b8 h1:Ry1nMFOWImSu17Q7+UAKWwcYnBn/CgzblmFYCsLldFI=
-github.com/scylladb/scylla-manager/v3/pkg/managerclient v0.0.0-20261030162249-5b5bd4c669b8/go.mod h1:aI8nJCnKdHYXef69+VcCAxkCKKp8XKhkx8R/7dy+DN8=
-github.com/scylladb/scylla-manager/v3/pkg/util v0.0.0-20261030162249-5b5bd4c669b8 h1:/BRd7l9BJ/2ETIVVEFmm+X79t4d/i0AEUoyKoB37Aq4=
-github.com/scylladb/scylla-manager/v3/pkg/util v0.0.0-20261030162249-5b5bd4c669b8/go.mod h1:sQoV3mODZkfbatBxqGIQskRgJgw/W8EmNZrQ8JOl20M=
-github.com/scylladb/scylla-manager/v3/swagger v0.0.0-20261030162249-5b5bd4c669b8 h1:fPI1Khkk5lMQihSBhjXuCM3z8szkK9BfhGjRljjRpbU=
-github.com/scylladb/scylla-manager/v3/swagger v0.0.0-20261030162249-5b5bd4c669b8/go.mod h1:dHS0rI20CanUGgVzvPWXpGt9CsqD4OWsQ/0bXIIfs8M=
 github.com/scylladb/scylladb-swagger-go-client v0.2.0 h1:WRzrS07NSQSwxkKz67UnzssOEtRb2Ri4yUEi/xOMLQ0=
 github.com/scylladb/scylladb-swagger-go-client v0.2.0/go.mod h1:64059ZeUsLRLVJoTh7AT5elhBwyJudXKGHKxXerSoBo=
 github.com/scylladb/termtables v0.0.0-20191203121021-c4c0b6d42ff4 h1:8qmTC5ByIXO3GP/IzBkxcZ/99VITvnIETDhdFz/om7A=
