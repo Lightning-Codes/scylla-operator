@@ -129,7 +129,8 @@ type ScyllaDBManagerRepairTaskOptions struct {
 
 type ScyllaDBManagerTaskSpec struct {
 	// scyllaDBClusterRef is a typed reference to the target cluster in the same namespace.
-	// Supported kind is ScyllaDBDatacenter in scylla.scylladb.com group.
+	// Supported kinds are ScyllaCluster and ScyllaDBDatacenter in the
+	// scylla.scylladb.com API group.
 	ScyllaDBClusterRef LocalScyllaDBReference `json:"scyllaDBClusterRef"`
 
 	// type specifies the type of the task.

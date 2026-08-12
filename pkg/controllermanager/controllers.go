@@ -12,7 +12,6 @@ import (
 	scyllav1alpha1 "github.com/scylladb/scylla-operator/pkg/api/scylla/v1alpha1"
 	scyllav1listers "github.com/scylladb/scylla-operator/pkg/client/scylla/listers/scylla/v1"
 	scyllav1alpha1listers "github.com/scylladb/scylla-operator/pkg/client/scylla/listers/scylla/v1alpha1"
-	"github.com/scylladb/scylla-operator/pkg/controller/globalscylladbmanager"
 	"github.com/scylladb/scylla-operator/pkg/controller/nodeconfig"
 	"github.com/scylladb/scylla-operator/pkg/controller/nodeconfigpod"
 	"github.com/scylladb/scylla-operator/pkg/controller/orphanedpv"
@@ -218,24 +217,14 @@ func (m *Manager) registerControllers(ctx context.Context) error {
 		m.addRunnable(mc.Run, o.ConcurrentSyncs)
 	}
 
-	gsmc, err := globalscylladbmanager.NewController(
-		o.KubeClient,
-		o.ScyllaClient,
-		scyllaDBManagerClusterRegistrations,
-		scyllaDBDatacenters,
-		namespaces,
-	)
-	if err != nil {
-		return fmt.Errorf("can't create global ScyllaDB Manager controller: %w", err)
-	}
-	m.runnables = append(m.runnables, gsmc.Run)
-
 	smcrc, err := scylladbmanagerclusterregistration.NewController(
 		o.KubeClient,
 		o.ScyllaClient,
 		scyllaDBManagerClusterRegistrations,
+		scyllaClusters,
 		scyllaDBDatacenters,
 		secrets,
+		configMaps,
 		namespaces,
 	)
 	if err != nil {

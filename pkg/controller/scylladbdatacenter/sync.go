@@ -266,7 +266,7 @@ func (sdcc *Controller) Reconcile(ctx context.Context, req reconcile.Request) (r
 		statefulSetControllerDegradedCondition,
 		sdc.Generation,
 		func() ([]metav1.Condition, error) {
-			return sdcc.syncStatefulSets(ctx, rq, sdc, soc, status, statefulSetMap, serviceMap, configMapMap)
+			return sdcc.syncStatefulSets(ctx, rq, sdc, soc, status, statefulSetMap, serviceMap, configMapMap, secretMap)
 		},
 	)
 	if err != nil {
