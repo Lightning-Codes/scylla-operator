@@ -102,7 +102,10 @@ func NewController(
 	remoteConfigMapInformer remoteinformers.GenericClusterInformer,
 	remoteSecretInformer remoteinformers.GenericClusterInformer,
 	remoteScyllaDBDatacenterNodesStatusReportInformer remoteinformers.GenericClusterInformer,
+	additionalSecretInformers ...corev1informers.SecretInformer,
 ) (*Controller, error) {
+	secretSources := controllerhelpers.NewSecretSources(secretInformer, additionalSecretInformers...)
+
 	eventBroadcaster := record.NewBroadcaster()
 	eventBroadcaster.StartStructuredLogging(0)
 	eventBroadcaster.StartRecordingToSink(&corev1client.EventSinkImpl{Interface: kubeClient.CoreV1().Events("")})
@@ -116,7 +119,7 @@ func NewController(
 		scyllaDBClusterLister:      scyllaDBClusterInformer.Lister(),
 		scyllaOperatorConfigLister: scyllaOperatorConfigInformer.Lister(),
 		configMapLister:            configMapInformer.Lister(),
-		secretLister:               secretInformer.Lister(),
+		secretLister:               secretSources,
 		serviceLister:              serviceInformer.Lister(),
 		endpointSliceLister:        endpointSliceInformer.Lister(),
 		endpointsLister:            endpointsInformer.Lister(),
@@ -136,7 +139,7 @@ func NewController(
 			scyllaDBClusterInformer.Informer().HasSynced,
 			scyllaOperatorConfigInformer.Informer().HasSynced,
 			configMapInformer.Informer().HasSynced,
-			secretInformer.Informer().HasSynced,
+			secretSources.HasSynced,
 			serviceInformer.Informer().HasSynced,
 			endpointSliceInformer.Informer().HasSynced,
 			endpointsInformer.Informer().HasSynced,
@@ -217,13 +220,15 @@ func NewController(
 		},
 	)
 
-	secretInformer.Informer().AddEventHandler(
+	if err := secretSources.AddEventHandler(
 		cache.ResourceEventHandlerFuncs{
 			AddFunc:    scc.addSecret,
 			UpdateFunc: scc.updateSecret,
 			DeleteFunc: scc.deleteSecret,
 		},
-	)
+	); err != nil {
+		return nil, err
+	}
 
 	// Handlers for local ConfigMaps and Secrets referenced by ScyllaDBClusters are skipped to optimize number of syncs which doesn't do anything.
 	// Applying configuration change requires rolling restart of ScyllaDBCluster, so these resources will be synced upon

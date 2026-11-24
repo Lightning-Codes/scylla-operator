@@ -71,7 +71,10 @@ func NewController(
 	dynamicClusterHandlers []remoteclient.DynamicClusterInterface,
 	clusterKubeClient remoteclient.ClusterClientInterface[kubernetes.Interface],
 	clusterScyllaClient remoteclient.ClusterClientInterface[scyllaclient.Interface],
+	additionalSecretInformers ...corev1informers.SecretInformer,
 ) (*Controller, error) {
+	secretSources := controllerhelpers.NewSecretSources(secretInformer, additionalSecretInformers...)
+
 	eventBroadcaster := record.NewBroadcaster()
 	eventBroadcaster.StartStructuredLogging(0)
 	eventBroadcaster.StartRecordingToSink(&corev1client.EventSinkImpl{Interface: kubeClient.CoreV1().Events("")})
@@ -82,7 +85,7 @@ func NewController(
 
 		remoteKubernetesClusterLister: remoteKubernetesClusterInformer.Lister(),
 		scyllaDBClusterLister:         scyllaDBClusterInformer.Lister(),
-		secretLister:                  secretInformer.Lister(),
+		secretLister:                  secretSources,
 
 		dynamicClusterHandlers: dynamicClusterHandlers,
 
@@ -92,7 +95,7 @@ func NewController(
 		cachesToSync: []cache.InformerSynced{
 			remoteKubernetesClusterInformer.Informer().HasSynced,
 			scyllaDBClusterInformer.Informer().HasSynced,
-			secretInformer.Informer().HasSynced,
+			secretSources.HasSynced,
 		},
 
 		eventRecorder: eventBroadcaster.NewRecorder(scheme.Scheme, corev1.EventSource{Component: "remotekubernetescluster-controller"}),
@@ -136,11 +139,13 @@ func NewController(
 		DeleteFunc: rkcc.deleteScyllaDBCluster,
 	})
 
-	secretInformer.Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
+	if err := secretSources.AddEventHandler(cache.ResourceEventHandlerFuncs{
 		AddFunc:    rkcc.addSecret,
 		UpdateFunc: rkcc.updateSecret,
 		DeleteFunc: rkcc.deleteSecret,
-	})
+	}); err != nil {
+		return nil, err
+	}
 
 	return rkcc, nil
 }
