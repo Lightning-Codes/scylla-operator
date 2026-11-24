@@ -101,7 +101,10 @@ func NewController(
 	scyllaDBDatacenterInformer scyllav1alpha1informers.ScyllaDBDatacenterInformer,
 	scyllaDBManagerClusterRegistration scyllav1alpha1informers.ScyllaDBManagerClusterRegistrationInformer,
 	scyllaDBManagerTaskInformer scyllav1alpha1informers.ScyllaDBManagerTaskInformer,
+	additionalSecretInformers ...corev1informers.SecretInformer,
 ) (*Controller, error) {
+	secretSources := controllerhelpers.NewSecretSources(secretInformer, additionalSecretInformers...)
+
 	eventBroadcaster := record.NewBroadcaster()
 	eventBroadcaster.StartStructuredLogging(0)
 	eventBroadcaster.StartRecordingToSink(&corev1client.EventSinkImpl{Interface: kubeClient.CoreV1().Events("")})
@@ -111,7 +114,7 @@ func NewController(
 		scyllaClient: scyllaClient,
 
 		serviceLister:                            serviceInformer.Lister(),
-		secretLister:                             secretInformer.Lister(),
+		secretLister:                             secretSources,
 		configMapLister:                          configMapInformer.Lister(),
 		serviceAccountLister:                     serviceAccountInformer.Lister(),
 		roleBindingLister:                        roleBindingInformer.Lister(),
@@ -126,7 +129,7 @@ func NewController(
 
 		cachesToSync: []cache.InformerSynced{
 			serviceInformer.Informer().HasSynced,
-			secretInformer.Informer().HasSynced,
+			secretSources.HasSynced,
 			configMapInformer.Informer().HasSynced,
 			serviceAccountInformer.Informer().HasSynced,
 			roleBindingInformer.Informer().HasSynced,
@@ -175,11 +178,13 @@ func NewController(
 		DeleteFunc: scc.deleteService,
 	})
 
-	secretInformer.Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
+	if err := secretSources.AddEventHandler(cache.ResourceEventHandlerFuncs{
 		AddFunc:    scc.addSecret,
 		UpdateFunc: scc.updateSecret,
 		DeleteFunc: scc.deleteSecret,
-	})
+	}); err != nil {
+		return nil, err
+	}
 
 	configMapInformer.Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
 		AddFunc:    scc.addConfigMap,

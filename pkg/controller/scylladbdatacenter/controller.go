@@ -90,10 +90,17 @@ type Controller struct {
 
 	keyGetter crypto.KeyGenerator
 
+	secretSources                    controllerhelpers.SecretSources
 	statefulSetCachePropagationDelay time.Duration
 }
 
 type ControllerOption func(ctrl *Controller)
+
+func WithAdditionalSecretInformers(sources ...corev1informers.SecretInformer) ControllerOption {
+	return func(c *Controller) {
+		c.secretSources = append(c.secretSources, sources...)
+	}
+}
 
 // WithStatefulSetCachePropagationDelay overrides the delay after applying StatefulSet changes to let informer caches
 // observe the update.
@@ -124,6 +131,7 @@ func NewController(
 	keyGetter crypto.KeyGenerator,
 	options ...ControllerOption,
 ) (*Controller, error) {
+
 	eventBroadcaster := record.NewBroadcaster()
 	eventBroadcaster.StartStructuredLogging(0)
 	eventBroadcaster.StartRecordingToSink(&corev1client.EventSinkImpl{Interface: kubeClient.CoreV1().Events("")})
@@ -137,7 +145,7 @@ func NewController(
 
 		podLister:                  podInformer.Lister(),
 		serviceLister:              serviceInformer.Lister(),
-		secretLister:               secretInformer.Lister(),
+		secretSources:              controllerhelpers.SecretSources{secretInformer},
 		configMapLister:            configMapInformer.Lister(),
 		serviceAccountLister:       serviceAccountInformer.Lister(),
 		roleBindingLister:          roleBindingInformer.Lister(),
@@ -152,7 +160,6 @@ func NewController(
 		cachesToSync: []cache.InformerSynced{
 			podInformer.Informer().HasSynced,
 			serviceInformer.Informer().HasSynced,
-			secretInformer.Informer().HasSynced,
 			configMapInformer.Informer().HasSynced,
 			serviceAccountInformer.Informer().HasSynced,
 			roleBindingInformer.Informer().HasSynced,
@@ -182,6 +189,8 @@ func NewController(
 	for _, option := range options {
 		option(sdcc)
 	}
+	sdcc.secretLister = sdcc.secretSources
+	sdcc.cachesToSync = append(sdcc.cachesToSync, sdcc.secretSources.HasSynced)
 
 	var err error
 	sdcc.handlers, err = controllerhelpers.NewHandlers[*scyllav1alpha1.ScyllaDBDatacenter](
@@ -208,11 +217,13 @@ func NewController(
 		DeleteFunc: sdcc.deleteService,
 	})
 
-	secretInformer.Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
+	if err := sdcc.secretSources.AddEventHandler(cache.ResourceEventHandlerFuncs{
 		AddFunc:    sdcc.addSecret,
 		UpdateFunc: sdcc.updateSecret,
 		DeleteFunc: sdcc.deleteSecret,
-	})
+	}); err != nil {
+		return nil, err
+	}
 
 	configMapInformer.Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
 		AddFunc:    sdcc.addConfigMap,

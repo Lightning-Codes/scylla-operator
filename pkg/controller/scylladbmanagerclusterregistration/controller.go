@@ -90,7 +90,10 @@ func NewController(
 	secretInformer corev1informers.SecretInformer,
 	configMapInformer corev1informers.ConfigMapInformer,
 	namespaceInformer corev1informers.NamespaceInformer,
+	additionalSecretInformers ...corev1informers.SecretInformer,
 ) (*Controller, error) {
+	secretSources := controllerhelpers.NewSecretSources(secretInformer, additionalSecretInformers...)
+
 	eventBroadcaster := record.NewBroadcaster()
 	eventBroadcaster.StartStructuredLogging(0)
 	eventBroadcaster.StartRecordingToSink(&corev1client.EventSinkImpl{Interface: kubeClient.CoreV1().Events("")})
@@ -103,7 +106,7 @@ func NewController(
 		scyllaClusterLister:                        scyllaClusterInformer.Lister(),
 		scyllaDBDatacenterLister:                   scyllaDBDatacenterInformer.Lister(),
 		scyllaDBClusterLister:                      scyllaDBClusterInformer.Lister(),
-		secretLister:                               secretInformer.Lister(),
+		secretLister:                               secretSources,
 		configMapLister:                            configMapInformer.Lister(),
 		namespaceLister:                            namespaceInformer.Lister(),
 		scyllaDBManagerClusterRegistrationInformer: scyllaDBManagerClusterRegistrationInformer,
@@ -113,7 +116,7 @@ func NewController(
 			scyllaClusterInformer.Informer().HasSynced,
 			scyllaDBDatacenterInformer.Informer().HasSynced,
 			scyllaDBClusterInformer.Informer().HasSynced,
-			secretInformer.Informer().HasSynced,
+			secretSources.HasSynced,
 			configMapInformer.Informer().HasSynced,
 			namespaceInformer.Informer().HasSynced,
 		},
@@ -173,11 +176,13 @@ func NewController(
 		DeleteFunc: smcrc.deleteScyllaDBCluster,
 	})
 
-	secretInformer.Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
+	if err := secretSources.AddEventHandler(cache.ResourceEventHandlerFuncs{
 		AddFunc:    smcrc.addSecret,
 		UpdateFunc: smcrc.updateSecret,
 		DeleteFunc: smcrc.deleteSecret,
-	})
+	}); err != nil {
+		return nil, err
+	}
 
 	configMapInformer.Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
 		AddFunc:    smcrc.addConfigMap,

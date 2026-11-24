@@ -44,6 +44,7 @@ import (
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	apimachineryutilerrors "k8s.io/apimachinery/pkg/util/errors"
 	apimachineryutilvalidation "k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/apimachinery/pkg/watch"
@@ -68,6 +69,8 @@ type OperatorOptions struct {
 	clusterKubeClient   remoteclient.ClusterClient[kubernetes.Interface]
 	clusterScyllaClient remoteclient.ClusterClient[scyllaversionedclient.Interface]
 
+	localSecretKeys  []types.NamespacedName
+	LocalSecretNames []string
 	ConcurrentSyncs  int
 	OperatorImage    string
 	CQLSIngressPort  int
@@ -130,6 +133,7 @@ func (o *OperatorOptions) AddFlags(cmd *cobra.Command) {
 	cmd.Flags().IntVarP(&o.ConcurrentSyncs, "concurrent-syncs", "", o.ConcurrentSyncs, "The number of ScyllaCluster objects that are allowed to sync concurrently.")
 	cmd.Flags().StringVarP(&o.OperatorImage, "image", "", o.OperatorImage, "Image of the operator used.")
 	cmd.Flags().IntVarP(&o.CQLSIngressPort, "cqls-ingress-port", "", o.CQLSIngressPort, "Port on which is the ingress controller listening for secure CQL connections.")
+	cmd.Flags().StringArrayVar(&o.LocalSecretNames, "local-secret-name", nil, "Limit local Secret watches to this namespace/name. Repeat for each Secret, including names the operator creates. Omit to watch all local Secrets.")
 	o.CryptoKeyOptions.AddFlags(cmd)
 }
 
@@ -158,7 +162,12 @@ func (o *OperatorOptions) Validate() error {
 }
 
 func (o *OperatorOptions) Complete(cmd *cobra.Command) error {
-	err := o.ClientConfig.Complete()
+	names, err := localSecretNames(o.LocalSecretNames)
+	if err != nil {
+		return err
+	}
+	o.localSecretKeys = names
+	err = o.ClientConfig.Complete()
 	if err != nil {
 		return err
 	}
@@ -289,6 +298,7 @@ func (o *OperatorOptions) run(ctx context.Context, streams genericclioptions.IOS
 	}
 
 	kubeInformers := informers.NewSharedInformerFactory(o.kubeClient, resyncPeriod)
+	secretSources, secretFactories := localSecretInformers(o.kubeClient, kubeInformers, o.localSecretKeys)
 	scyllaInformers := scyllainformers.NewSharedInformerFactory(o.scyllaClient, resyncPeriod)
 
 	remoteKubernetesInformer := remoteinformers.NewSharedInformerFactory[kubernetes.Interface](&o.clusterKubeClient, resyncPeriod)
@@ -329,7 +339,7 @@ func (o *OperatorOptions) run(ctx context.Context, streams genericclioptions.IOS
 		o.scyllaClient.ScyllaV1alpha1(),
 		kubeInformers.Core().V1().Pods(),
 		kubeInformers.Core().V1().Services(),
-		kubeInformers.Core().V1().Secrets(),
+		secretSources[0],
 		kubeInformers.Core().V1().ConfigMaps(),
 		kubeInformers.Core().V1().ServiceAccounts(),
 		kubeInformers.Rbac().V1().RoleBindings(),
@@ -343,6 +353,7 @@ func (o *OperatorOptions) run(ctx context.Context, streams genericclioptions.IOS
 		o.OperatorImage,
 		o.CQLSIngressPort,
 		keyGenerator,
+		scylladbdatacenter.WithAdditionalSecretInformers(secretSources[1:]...),
 	)
 	if err != nil {
 		return fmt.Errorf("can't create scylladbdatacenter controller: %w", err)
@@ -352,7 +363,7 @@ func (o *OperatorOptions) run(ctx context.Context, streams genericclioptions.IOS
 		o.kubeClient,
 		o.scyllaClient,
 		kubeInformers.Core().V1().Services(),
-		kubeInformers.Core().V1().Secrets(),
+		secretSources[0],
 		kubeInformers.Core().V1().ConfigMaps(),
 		kubeInformers.Core().V1().ServiceAccounts(),
 		kubeInformers.Rbac().V1().RoleBindings(),
@@ -364,6 +375,7 @@ func (o *OperatorOptions) run(ctx context.Context, streams genericclioptions.IOS
 		scyllaInformers.Scylla().V1alpha1().ScyllaDBDatacenters(),
 		scyllaInformers.Scylla().V1alpha1().ScyllaDBManagerClusterRegistrations(),
 		scyllaInformers.Scylla().V1alpha1().ScyllaDBManagerTasks(),
+		secretSources[1:]...,
 	)
 	if err != nil {
 		return fmt.Errorf("can't create scyllacluster controller: %w", err)
@@ -430,7 +442,7 @@ func (o *OperatorOptions) run(ctx context.Context, streams genericclioptions.IOS
 			o.monitoringClient.MonitoringV1(),
 			scyllaInformers.Scylla().V1alpha1().ScyllaOperatorConfigs(),
 			kubeInformers.Core().V1().ConfigMaps(),
-			kubeInformers.Core().V1().Secrets(),
+			secretSources[0],
 			kubeInformers.Core().V1().Services(),
 			kubeInformers.Core().V1().ServiceAccounts(),
 			kubeInformers.Rbac().V1().RoleBindings(),
@@ -442,6 +454,7 @@ func (o *OperatorOptions) run(ctx context.Context, streams genericclioptions.IOS
 			monitoringInformers.Monitoring().V1().PrometheusRules(),
 			monitoringInformers.Monitoring().V1().ServiceMonitors(),
 			keyGenerator,
+			secretSources[1:]...,
 		)
 		if err != nil {
 			return fmt.Errorf("can't create scylladbmonitoring controller: %w", err)
@@ -453,7 +466,7 @@ func (o *OperatorOptions) run(ctx context.Context, streams genericclioptions.IOS
 		o.scyllaClient.ScyllaV1alpha1(),
 		scyllaInformers.Scylla().V1alpha1().RemoteKubernetesClusters(),
 		scyllaInformers.Scylla().V1alpha1().ScyllaDBClusters(),
-		kubeInformers.Core().V1().Secrets(),
+		secretSources[0],
 		[]remoteclient.DynamicClusterInterface{
 			&o.clusterKubeClient,
 			&o.clusterScyllaClient,
@@ -463,6 +476,7 @@ func (o *OperatorOptions) run(ctx context.Context, streams genericclioptions.IOS
 		},
 		&o.clusterKubeClient,
 		&o.clusterScyllaClient,
+		secretSources[1:]...,
 	)
 	if err != nil {
 		return fmt.Errorf("can't create RemoteKubernetesCluster controller: %w", err)
@@ -476,7 +490,7 @@ func (o *OperatorOptions) run(ctx context.Context, streams genericclioptions.IOS
 		scyllaInformers.Scylla().V1alpha1().ScyllaDBClusters(),
 		scyllaInformers.Scylla().V1alpha1().ScyllaOperatorConfigs(),
 		kubeInformers.Core().V1().ConfigMaps(),
-		kubeInformers.Core().V1().Secrets(),
+		secretSources[0],
 		kubeInformers.Core().V1().Services(),
 		kubeInformers.Discovery().V1().EndpointSlices(),
 		kubeInformers.Core().V1().Endpoints(),
@@ -680,6 +694,7 @@ func (o *OperatorOptions) run(ctx context.Context, streams genericclioptions.IOS
 				}
 			},
 		}),
+		secretSources[1:]...,
 	)
 	if err != nil {
 		return fmt.Errorf("can't create ScyllaDBCluster controller: %w", err)
@@ -692,9 +707,10 @@ func (o *OperatorOptions) run(ctx context.Context, streams genericclioptions.IOS
 		scyllaInformers.Scylla().V1().ScyllaClusters(),
 		scyllaInformers.Scylla().V1alpha1().ScyllaDBDatacenters(),
 		scyllaInformers.Scylla().V1alpha1().ScyllaDBClusters(),
-		kubeInformers.Core().V1().Secrets(),
+		secretSources[0],
 		kubeInformers.Core().V1().ConfigMaps(),
 		kubeInformers.Core().V1().Namespaces(),
+		secretSources[1:]...,
 	)
 	if err != nil {
 		return fmt.Errorf("can't create ScyllaDBManagerClusterRegistration controller: %w", err)
@@ -723,6 +739,9 @@ func (o *OperatorOptions) run(ctx context.Context, streams genericclioptions.IOS
 	go func() {
 		defer wg.Done()
 		kubeInformers.Start(ctx.Done())
+		for _, factory := range secretFactories {
+			factory.Start(ctx.Done())
+		}
 	}()
 
 	wg.Add(1)
