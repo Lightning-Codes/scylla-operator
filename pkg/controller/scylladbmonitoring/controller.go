@@ -103,7 +103,10 @@ func NewController(
 	prometheusRuleInformer monitoringv1informers.PrometheusRuleInformer,
 	serviceMonitorInformer monitoringv1informers.ServiceMonitorInformer,
 	keyGetter crypto.KeyGenerator,
+	additionalSecretInformers ...corev1informers.SecretInformer,
 ) (*Controller, error) {
+	secretSources := controllerhelpers.NewSecretSources(secretInformer, additionalSecretInformers...)
+
 	eventBroadcaster := record.NewBroadcaster()
 	eventBroadcaster.StartStructuredLogging(0)
 	eventBroadcaster.StartRecordingToSink(&corev1client.EventSinkImpl{Interface: kubeClient.CoreV1().Events("")})
@@ -114,7 +117,7 @@ func NewController(
 		monitoringClient:     monitoringClient,
 
 		scyllaOperatorConfigLister: scyllaOperatorConfigInformer.Lister(),
-		secretLister:               secretInformer.Lister(),
+		secretLister:               secretSources,
 		configMapLister:            configMapInformer.Lister(),
 		serviceLister:              serviceInformer.Lister(),
 		serviceAccountLister:       serviceAccountInformer.Lister(),
@@ -131,7 +134,7 @@ func NewController(
 
 		cachesToSync: []cache.InformerSynced{
 			scyllaOperatorConfigInformer.Informer().HasSynced,
-			secretInformer.Informer().HasSynced,
+			secretSources.HasSynced,
 			configMapInformer.Informer().HasSynced,
 			serviceInformer.Informer().HasSynced,
 			serviceAccountInformer.Informer().HasSynced,
@@ -203,11 +206,13 @@ func NewController(
 		DeleteFunc: smc.deleteConfigMap,
 	})
 
-	secretInformer.Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
+	if err := secretSources.AddEventHandler(cache.ResourceEventHandlerFuncs{
 		AddFunc:    smc.addSecret,
 		UpdateFunc: smc.updateSecret,
 		DeleteFunc: smc.deleteSecret,
-	})
+	}); err != nil {
+		return nil, err
+	}
 
 	serviceInformer.Informer().AddEventHandler(cache.ResourceEventHandlerFuncs{
 		AddFunc:    smc.addService,

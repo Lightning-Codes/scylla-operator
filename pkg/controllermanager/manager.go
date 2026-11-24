@@ -18,6 +18,7 @@ import (
 	"github.com/scylladb/scylla-operator/pkg/naming"
 	"github.com/scylladb/scylla-operator/pkg/scheme"
 	"k8s.io/apimachinery/pkg/fields"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/klog/v2"
@@ -52,6 +53,10 @@ type Options struct {
 	CQLSIngressPort int
 	ConcurrentSyncs int
 	ResyncPeriod    time.Duration
+
+	// LocalSecretNames limits the operator's Secret watches to these Secrets, one exact-name watch each. Empty
+	// watches every Secret in the cluster.
+	LocalSecretNames []types.NamespacedName
 
 	// SkipControllerNameValidation lets several managers register the same controllers within one process, which
 	// controller-runtime refuses by default. Test suites starting a manager per spec need it.

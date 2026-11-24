@@ -21,6 +21,7 @@ import (
 	"github.com/scylladb/scylla-operator/pkg/controller/scylladbmanagertask"
 	"github.com/scylladb/scylla-operator/pkg/controller/scylladbmonitoring"
 	"github.com/scylladb/scylla-operator/pkg/controller/scyllaoperatorconfig"
+	"github.com/scylladb/scylla-operator/pkg/controllerhelpers"
 	"github.com/scylladb/scylla-operator/pkg/helpers"
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
@@ -28,6 +29,7 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	"k8s.io/client-go/informers"
 	appsv1listers "k8s.io/client-go/listers/apps/v1"
 	batchv1listers "k8s.io/client-go/listers/batch/v1"
 	corev1listers "k8s.io/client-go/listers/core/v1"
@@ -48,7 +50,18 @@ func (m *Manager) registerControllers(ctx context.Context) error {
 
 	pods := informerFor(ctx, c, errs, &corev1.Pod{}, corev1listers.NewPodLister)
 	services := informerFor(ctx, c, errs, &corev1.Service{}, corev1listers.NewServiceLister)
-	secrets := informerFor(ctx, c, errs, &corev1.Secret{}, corev1listers.NewSecretLister)
+	// With exact-name Secret watches, the controllers below read Secrets from one informer per name instead of the
+	// shared cache's informer, which watches every Secret in the cluster.
+	var secrets controllerhelpers.SecretSources
+	if len(o.LocalSecretNames) != 0 {
+		var factories []informers.SharedInformerFactory
+		secrets, factories = localSecretInformers(o.KubeClient, o.ResyncPeriod, o.LocalSecretNames)
+		for _, factory := range factories {
+			m.starters = append(m.starters, factory.Start)
+		}
+	} else {
+		secrets = controllerhelpers.SecretSources{informerFor(ctx, c, errs, &corev1.Secret{}, corev1listers.NewSecretLister)}
+	}
 	configMaps := informerFor(ctx, c, errs, &corev1.ConfigMap{}, corev1listers.NewConfigMapLister)
 	serviceAccounts := informerFor(ctx, c, errs, &corev1.ServiceAccount{}, corev1listers.NewServiceAccountLister)
 	namespaces := informerFor(ctx, c, errs, &corev1.Namespace{}, corev1listers.NewNamespaceLister)
@@ -99,7 +112,7 @@ func (m *Manager) registerControllers(ctx context.Context) error {
 		o.KubeClient,
 		o.ScyllaClient,
 		services,
-		secrets,
+		secrets[0],
 		configMaps,
 		serviceAccounts,
 		roleBindings,
@@ -111,6 +124,7 @@ func (m *Manager) registerControllers(ctx context.Context) error {
 		scyllaDBDatacenters,
 		scyllaDBManagerClusterRegistrations,
 		scyllaDBManagerTasks,
+		secrets[1:]...,
 	)
 	if err != nil {
 		return fmt.Errorf("can't create scyllacluster controller: %w", err)
@@ -198,7 +212,7 @@ func (m *Manager) registerControllers(ctx context.Context) error {
 			o.MonitoringClient.MonitoringV1(),
 			scyllaOperatorConfigs,
 			configMaps,
-			secrets,
+			secrets[0],
 			services,
 			serviceAccounts,
 			roleBindings,
@@ -210,6 +224,7 @@ func (m *Manager) registerControllers(ctx context.Context) error {
 			prometheusRules,
 			serviceMonitors,
 			o.KeyGenerator,
+			secrets[1:]...,
 		)
 		if err != nil {
 			return fmt.Errorf("can't create scylladbmonitoring controller: %w", err)
@@ -223,9 +238,10 @@ func (m *Manager) registerControllers(ctx context.Context) error {
 		scyllaDBManagerClusterRegistrations,
 		scyllaClusters,
 		scyllaDBDatacenters,
-		secrets,
+		secrets[0],
 		configMaps,
 		namespaces,
+		secrets[1:]...,
 	)
 	if err != nil {
 		return fmt.Errorf("can't create ScyllaDBManagerClusterRegistration controller: %w", err)

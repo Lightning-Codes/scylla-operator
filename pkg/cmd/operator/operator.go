@@ -24,6 +24,7 @@ import (
 	"github.com/spf13/cobra"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	apimachineryutilerrors "k8s.io/apimachinery/pkg/util/errors"
 	apimachineryutilvalidation "k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/kubernetes"
@@ -41,6 +42,8 @@ type OperatorOptions struct {
 	monitoringClient           monitoringversionedclient.Interface
 	dynamicClusterDomainGetter *clusterdomain.DynamicClusterDomain
 
+	localSecretKeys  []types.NamespacedName
+	LocalSecretNames []string
 	ConcurrentSyncs  int
 	OperatorImage    string
 	CQLSIngressPort  int
@@ -103,6 +106,7 @@ func (o *OperatorOptions) AddFlags(cmd *cobra.Command) {
 	cmd.Flags().IntVarP(&o.ConcurrentSyncs, "concurrent-syncs", "", o.ConcurrentSyncs, "The number of ScyllaCluster objects that are allowed to sync concurrently.")
 	cmd.Flags().StringVarP(&o.OperatorImage, "image", "", o.OperatorImage, "Image of the operator used.")
 	cmd.Flags().IntVarP(&o.CQLSIngressPort, "cqls-ingress-port", "", o.CQLSIngressPort, "Port on which is the ingress controller listening for secure CQL connections.")
+	cmd.Flags().StringArrayVar(&o.LocalSecretNames, "local-secret-name", nil, "Limit local Secret watches to this namespace/name. Repeat for each Secret, including names the operator creates. Omit to watch all local Secrets.")
 	o.CryptoKeyOptions.AddFlags(cmd)
 }
 
@@ -131,7 +135,12 @@ func (o *OperatorOptions) Validate() error {
 }
 
 func (o *OperatorOptions) Complete(cmd *cobra.Command) error {
-	err := o.ClientConfig.Complete()
+	names, err := localSecretNames(o.LocalSecretNames)
+	if err != nil {
+		return err
+	}
+	o.localSecretKeys = names
+	err = o.ClientConfig.Complete()
 	if err != nil {
 		return err
 	}
@@ -235,6 +244,7 @@ func (o *OperatorOptions) run(ctx context.Context, streams genericclioptions.IOS
 		CQLSIngressPort:     o.CQLSIngressPort,
 		ConcurrentSyncs:     o.ConcurrentSyncs,
 		ResyncPeriod:        resyncPeriod,
+		LocalSecretNames:    o.localSecretKeys,
 	})
 	if err != nil {
 		return fmt.Errorf("can't create controller manager: %w", err)
