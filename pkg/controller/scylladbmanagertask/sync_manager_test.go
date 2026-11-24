@@ -401,6 +401,24 @@ func TestValidateBackupTaskAdoptExternalDeleteRestartFailureAndNoDuplicateResolu
 	}
 }
 
+func TestManagerScheduleRetryWaitReadback(t *testing.T) {
+	for _, tc := range []struct {
+		observed, desired string
+		equal             bool
+	}{
+		{"10m", "10m0s", true},
+		{"11m", "10m0s", false},
+		{"", "", true},
+		{"", "0s", false},
+		{"invalid", "invalid", false},
+	} {
+		got := managerSchedulesEqual(&managerclient.Schedule{RetryWait: tc.observed}, &managerclient.Schedule{RetryWait: tc.desired})
+		if got != tc.equal {
+			t.Errorf("schedule retry wait %q vs %q: got %v, want %v", tc.observed, tc.desired, got, tc.equal)
+		}
+	}
+}
+
 func TestValidateBackupTaskStrictReadbackAndOwnedDelete(t *testing.T) {
 	t.Parallel()
 

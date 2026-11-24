@@ -835,7 +835,7 @@ func managerSchedulesEqual(observed, desired *managerclient.Schedule) bool {
 	}
 	observedCron, observedCronOK := canonicalManagerCron(observed.Cron)
 	desiredCron, desiredCronOK := canonicalManagerCron(desired.Cron)
-	if !observedCronOK || !desiredCronOK || observedCron != desiredCron || observed.Interval != desired.Interval || observed.NumRetries != desired.NumRetries || observed.RetryWait != desired.RetryWait || observed.Timezone != desired.Timezone || !slices.Equal(observed.Window, desired.Window) {
+	if !observedCronOK || !desiredCronOK || observedCron != desiredCron || observed.Interval != desired.Interval || observed.NumRetries != desired.NumRetries || !managerRetryWaitEqual(observed.RetryWait, desired.RetryWait) || observed.Timezone != desired.Timezone || !slices.Equal(observed.Window, desired.Window) {
 		return false
 	}
 	if desired.StartDate == nil {
@@ -847,6 +847,19 @@ func managerSchedulesEqual(observed, desired *managerclient.Schedule) bool {
 	}
 
 	return time.Time(*observed.StartDate).Equal(time.Time(*desired.StartDate))
+}
+
+// Manager may shorten a Go duration such as "10m0s" to "10m" on readback.
+func managerRetryWaitEqual(observed, desired string) bool {
+	if observed == "" || desired == "" {
+		return observed == desired
+	}
+	actual, err := time.ParseDuration(observed)
+	if err != nil {
+		return false
+	}
+	expected, err := time.ParseDuration(desired)
+	return err == nil && actual == expected
 }
 
 func canonicalManagerCron(value string) (string, bool) {
