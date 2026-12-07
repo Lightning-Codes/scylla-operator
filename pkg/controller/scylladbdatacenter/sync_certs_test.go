@@ -1,19 +1,26 @@
 package scylladbdatacenter
 
 import (
+	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 	scyllav1alpha1 "github.com/scylladb/scylla-operator/pkg/api/scylla/v1alpha1"
+	ocrypto "github.com/scylladb/scylla-operator/pkg/crypto"
 	"github.com/scylladb/scylla-operator/pkg/ctrlclient"
 	"github.com/scylladb/scylla-operator/pkg/kubecrypto"
 	"github.com/scylladb/scylla-operator/pkg/naming"
 	"github.com/scylladb/scylla-operator/pkg/pointer"
 	"github.com/scylladb/scylla-operator/pkg/scheme"
+	testcrypto "github.com/scylladb/scylla-operator/pkg/test/crypto"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/tools/record"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
@@ -441,6 +448,200 @@ func TestScyllaServingCertificateNeedsPodIPs(t *testing.T) {
 				t.Fatalf("scyllaServingCertificateNeedsPodIPs() = %t, want %t", got, test.expected)
 			}
 		})
+	}
+}
+
+func TestScyllaServingCertificateKeepsStableSANsAcrossPodIPChanges(t *testing.T) {
+	t.Parallel()
+
+	const (
+		namespace  = "scylla"
+		sdcName    = "basic"
+		memberName = "basic-dc-rack-0"
+		oldPodIP   = "10.1.0.10"
+		newPodIP   = "10.1.0.11"
+	)
+
+	keyGeneratorConfigs := []ocrypto.KeyGeneratorConfig{
+		{Type: ocrypto.RSAKeyType, KeySize: 2048, BufferSizeMin: 1, BufferSizeMax: 4, BufferDelay: time.Hour},
+		{Type: ocrypto.ECDSAKeyType, KeySize: 256, BufferSizeMin: 1, BufferSizeMax: 4, BufferDelay: time.Hour},
+	}
+
+	tests := []struct {
+		name                 string
+		broadcastAddressType scyllav1alpha1.BroadcastAddressType
+		expectReissue        bool
+	}{
+		{
+			name:                 "ServiceClusterIP broadcast keeps the certificate",
+			broadcastAddressType: scyllav1alpha1.BroadcastAddressTypeServiceClusterIP,
+			expectReissue:        false,
+		},
+		{
+			name:                 "PodIP broadcast reissues the certificate for the new Pod IP",
+			broadcastAddressType: scyllav1alpha1.BroadcastAddressTypePodIP,
+			expectReissue:        true,
+		},
+	}
+
+	for _, keyGeneratorConfig := range keyGeneratorConfigs {
+		for _, test := range tests {
+			t.Run(fmt.Sprintf("%s/%s", keyGeneratorConfig.Type, test.name), func(t *testing.T) {
+				t.Parallel()
+
+				keyGenerator, err := ocrypto.NewKeyGenerator(keyGeneratorConfig)
+				if err != nil {
+					t.Fatalf("can't create key generator: %v", err)
+				}
+				testcrypto.StartKeyGenerator(t, keyGenerator)
+
+				sdc := &scyllav1alpha1.ScyllaDBDatacenter{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      sdcName,
+						Namespace: namespace,
+						UID:       "sdc-uid",
+					},
+					Spec: scyllav1alpha1.ScyllaDBDatacenterSpec{
+						ClusterName:          "basic",
+						ScyllaDBManagerAgent: &scyllav1alpha1.ScyllaDBManagerAgent{},
+						ExposeOptions: &scyllav1alpha1.ExposeOptions{
+							BroadcastOptions: &scyllav1alpha1.NodeBroadcastOptions{
+								Clients: scyllav1alpha1.BroadcastOptions{Type: test.broadcastAddressType},
+								Nodes:   scyllav1alpha1.BroadcastOptions{Type: scyllav1alpha1.BroadcastAddressTypeServiceClusterIP},
+							},
+						},
+					},
+				}
+				serviceMap := map[string]*corev1.Service{
+					"basic-client": {
+						ObjectMeta: metav1.ObjectMeta{
+							Name:      "basic-client",
+							Namespace: namespace,
+							Labels:    map[string]string{naming.ScyllaServiceTypeLabel: string(naming.ScyllaServiceTypeIdentity)},
+						},
+						Spec: corev1.ServiceSpec{ClusterIP: "10.96.0.10"},
+					},
+					memberName: {
+						ObjectMeta: metav1.ObjectMeta{
+							Name:      memberName,
+							Namespace: namespace,
+							Labels:    map[string]string{naming.ScyllaServiceTypeLabel: string(naming.ScyllaServiceTypeMember)},
+						},
+						Spec: corev1.ServiceSpec{ClusterIP: "10.96.0.11"},
+					},
+				}
+				pod := &corev1.Pod{
+					ObjectMeta: metav1.ObjectMeta{Name: memberName, Namespace: namespace},
+					Status:     corev1.PodStatus{PodIP: oldPodIP},
+				}
+
+				c := fake.NewClientBuilder().
+					WithScheme(scheme.Scheme).
+					WithObjects(
+						&scyllav1alpha1.ScyllaOperatorConfig{
+							ObjectMeta: metav1.ObjectMeta{Name: naming.SingletonName},
+							Status: scyllav1alpha1.ScyllaOperatorConfigStatus{
+								ClusterDomain: pointer.Ptr("cluster.local"),
+							},
+						},
+						pod,
+					).
+					WithStatusSubresource(&corev1.Pod{}).
+					Build()
+				controller := &Controller{
+					client:        ctrlclient.NewReadYourWritesClient(c),
+					eventRecorder: record.NewFakeRecorder(100),
+					keyGetter:     keyGenerator,
+				}
+
+				servingCertName := naming.GetScyllaClusterLocalServingCertName(sdcName)
+				listSecretsAndConfigMaps := func() (map[string]*corev1.Secret, map[string]*corev1.ConfigMap) {
+					t.Helper()
+
+					secretList := &corev1.SecretList{}
+					if err := c.List(t.Context(), secretList); err != nil {
+						t.Fatalf("can't list Secrets: %v", err)
+					}
+					secrets := make(map[string]*corev1.Secret, len(secretList.Items))
+					for i := range secretList.Items {
+						secrets[secretList.Items[i].Name] = &secretList.Items[i]
+					}
+					configMapList := &corev1.ConfigMapList{}
+					if err := c.List(t.Context(), configMapList); err != nil {
+						t.Fatalf("can't list ConfigMaps: %v", err)
+					}
+					configMaps := make(map[string]*corev1.ConfigMap, len(configMapList.Items))
+					for i := range configMapList.Items {
+						configMaps[configMapList.Items[i].Name] = &configMapList.Items[i]
+					}
+					return secrets, configMaps
+				}
+				syncAndGetServingCert := func() *corev1.Secret {
+					t.Helper()
+
+					secrets, configMaps := listSecretsAndConfigMaps()
+					// The first pass creates the signers and the admin client certificate that
+					// the connection bundle is built from, so it converges on the next pass.
+					var err error
+					for range 3 {
+						_, err = controller.syncCerts(t.Context(), sdc, secrets, configMaps, serviceMap)
+						if err == nil {
+							break
+						}
+						secrets, configMaps = listSecretsAndConfigMaps()
+					}
+					if err != nil {
+						t.Fatalf("can't sync certificates: %v", err)
+					}
+
+					secret := &corev1.Secret{}
+					if err := c.Get(t.Context(), types.NamespacedName{Namespace: namespace, Name: servingCertName}, secret); err != nil {
+						t.Fatalf("can't get serving certificate Secret: %v", err)
+					}
+					return secret
+				}
+				certificateIPs := func(secret *corev1.Secret) []string {
+					t.Helper()
+
+					certs, err := ocrypto.DecodeCertificates(secret.Data[corev1.TLSCertKey])
+					if err != nil || len(certs) == 0 {
+						t.Fatalf("can't decode serving certificate: %v", err)
+					}
+					if got, want := certs[0].PublicKeyAlgorithm.String(), string(keyGeneratorConfig.Type); got != want {
+						t.Fatalf("expected serving certificate key algorithm %q, got %q", want, got)
+					}
+					ips := make([]string, 0, len(certs[0].IPAddresses))
+					for _, ip := range certs[0].IPAddresses {
+						ips = append(ips, ip.String())
+					}
+					return ips
+				}
+
+				initial := syncAndGetServingCert()
+				initialIPs := certificateIPs(initial)
+				if slices.Contains(initialIPs, oldPodIP) != test.expectReissue {
+					t.Fatalf("unexpected Pod IP presence in initial serving certificate IPs %v", initialIPs)
+				}
+
+				pod.Status.PodIP = newPodIP
+				if err := c.Status().Update(t.Context(), pod); err != nil {
+					t.Fatalf("can't update Pod IP: %v", err)
+				}
+
+				rotated := syncAndGetServingCert()
+				rotatedIPs := certificateIPs(rotated)
+				certChanged := !reflect.DeepEqual(initial.Data[corev1.TLSCertKey], rotated.Data[corev1.TLSCertKey])
+				if certChanged != test.expectReissue {
+					t.Fatalf("expected certificate reissue %t, got %t (IPs before %v, after %v)", test.expectReissue, certChanged, initialIPs, rotatedIPs)
+				}
+				if test.expectReissue && !slices.Contains(rotatedIPs, newPodIP) {
+					t.Fatalf("expected reissued serving certificate to contain the new Pod IP, got %v", rotatedIPs)
+				}
+				if !test.expectReissue && initial.ResourceVersion != rotated.ResourceVersion {
+					t.Fatalf("expected serving certificate Secret to stay unchanged, ResourceVersion changed from %q to %q", initial.ResourceVersion, rotated.ResourceVersion)
+				}
+			})
+		}
 	}
 }
 
