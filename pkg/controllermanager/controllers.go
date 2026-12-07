@@ -29,7 +29,6 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
-	"k8s.io/client-go/informers"
 	appsv1listers "k8s.io/client-go/listers/apps/v1"
 	batchv1listers "k8s.io/client-go/listers/batch/v1"
 	corev1listers "k8s.io/client-go/listers/core/v1"
@@ -50,16 +49,10 @@ func (m *Manager) registerControllers(ctx context.Context) error {
 
 	pods := informerFor(ctx, c, errs, &corev1.Pod{}, corev1listers.NewPodLister)
 	services := informerFor(ctx, c, errs, &corev1.Service{}, corev1listers.NewServiceLister)
-	// With exact-name Secret watches, the controllers below read Secrets from one informer per name instead of the
-	// shared cache's informer, which watches every Secret in the cluster.
-	var secrets controllerhelpers.SecretSources
-	if len(o.LocalSecretNames) != 0 {
-		var factories []informers.SharedInformerFactory
-		secrets, factories = localSecretInformers(o.KubeClient, o.ResyncPeriod, o.LocalSecretNames)
-		for _, factory := range factories {
-			m.starters = append(m.starters, factory.Start)
-		}
-	} else {
+	// With exact-name Secret watches, the Secrets come from one informer per name instead of the shared cache, which
+	// would watch every Secret in the cluster.
+	secrets := m.secretSources
+	if len(secrets) == 0 {
 		secrets = controllerhelpers.SecretSources{informerFor(ctx, c, errs, &corev1.Secret{}, corev1listers.NewSecretLister)}
 	}
 	configMaps := informerFor(ctx, c, errs, &corev1.ConfigMap{}, corev1listers.NewConfigMapLister)

@@ -13,6 +13,7 @@ import (
 	scyllav1alpha1 "github.com/scylladb/scylla-operator/pkg/api/scylla/v1alpha1"
 	scyllaversionedclient "github.com/scylladb/scylla-operator/pkg/client/scylla/clientset/versioned"
 	"github.com/scylladb/scylla-operator/pkg/controller/scyllaoperatorconfig"
+	"github.com/scylladb/scylla-operator/pkg/controllerhelpers"
 	"github.com/scylladb/scylla-operator/pkg/crypto"
 	"github.com/scylladb/scylla-operator/pkg/ctrlclient"
 	"github.com/scylladb/scylla-operator/pkg/naming"
@@ -70,6 +71,10 @@ type Manager struct {
 	mgr     ctrlmanager.Manager
 	client  ctrlclient.ReadYourWritesClient
 
+	// secretSources are the exact-name Secret informers for the legacy controllers, if LocalSecretNames limits
+	// the Secret watches.
+	secretSources controllerhelpers.SecretSources
+
 	// starters are started right before the manager and stopped with it. The remote cluster informer factories
 	// live here until the multi-DC controllers are migrated.
 	starters []func(stopCh <-chan struct{})
@@ -86,7 +91,7 @@ func New(options Options) (*Manager, error) {
 		ctrllog.SetLogger(options.Logger)
 	})
 
-	mgr, err := ctrlmanager.New(options.RestConfig, ctrlmanager.Options{
+	mgrOptions := ctrlmanager.Options{
 		Scheme: scheme.Scheme,
 		Logger: options.Logger,
 		Cache: cache.Options{
@@ -118,17 +123,54 @@ func New(options Options) (*Manager, error) {
 		// Leader election stays with pkg/leaderelection around Run, so that the standby replicas don't start
 		// the cache and the lease name and identity are unchanged.
 		LeaderElection: false,
-	})
+	}
+
+	var namedSecrets *namedSecretCache
+	if len(options.LocalSecretNames) != 0 {
+		mgrOptions.NewCache = func(config *rest.Config, cacheOptions cache.Options) (cache.Cache, error) {
+			base, err := cache.New(config, cacheOptions)
+			if err != nil {
+				return nil, err
+			}
+
+			c, err := newNamedSecretCache(base, cacheOptions.Scheme, options.KubeClient, options.ResyncPeriod, options.LocalSecretNames)
+			if err != nil {
+				return nil, fmt.Errorf("can't create exact-name Secret watches: %w", err)
+			}
+			namedSecrets = c
+
+			return c, nil
+		}
+		mgrOptions.NewClient = func(config *rest.Config, clientOptions client.Options) (client.Client, error) {
+			c, err := client.New(config, clientOptions)
+			if err != nil {
+				return nil, err
+			}
+
+			return newNamedSecretWriteGuard(c, options.LocalSecretNames), nil
+		}
+	}
+
+	mgr, err := ctrlmanager.New(options.RestConfig, mgrOptions)
 	if err != nil {
 		return nil, fmt.Errorf("can't create controller-runtime manager: %w", err)
 	}
 
-	return &Manager{
+	m := &Manager{
 		options: options,
 		mgr:     mgr,
 		// The client is read-your-writes by the cache option set above.
 		client: ctrlclient.NewReadYourWritesClient(mgr.GetClient()),
-	}, nil
+	}
+
+	if len(options.LocalSecretNames) != 0 {
+		if namedSecrets == nil {
+			return nil, fmt.Errorf("controller-runtime manager didn't create the exact-name Secret watches")
+		}
+		m.secretSources = namedSecrets.SecretSources()
+	}
+
+	return m, nil
 }
 
 // Client returns the manager's client, reading from the shared cache with read-your-writes consistency.
